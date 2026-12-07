@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="ja">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Bubble Compass</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            width: 100vw;
+            height: 100vh;
+            background-color: rgb(240, 244, 248);
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+            overflow: hidden;
+            user-select: none;
+        }
+
+        /* SVG container for connections */
+        #goo-layer {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 1;
+            pointer-events: none;
+        }
+
+        .controls {
+            position: fixed;
+            bottom: 20px;
+            right: 20px;
+            z-index: 10;
+            background: rgba(255, 255, 255, 0.2);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            padding: 8px;
+            border-radius: 12px;
+            box-shadow: 0 4px 20px rgba(0, 0, 0, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+        }
+
+        button {
+            background-color: rgba(52, 152, 219, 0.9);
+            color: white;
+            border: none;
+            padding: 5px 10px;
+            margin: 2px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 12px;
+            font-weight: 600;
+            transition: transform 0.1s, background-color 0.2s;
+        }
+
+        button:active {
+            transform: scale(0.96);
+        }
+
+        button:hover {
+            background-color: rgb(41, 128, 185);
+        }
+
+        .btn-clear { background-color: rgba(231, 76, 60, 0.9); }
+        .btn-clear:hover { background-color: rgb(192, 57, 43); }
+
+        .btn-file { background-color: rgba(46, 204, 113, 0.9); }
+        .btn-file:hover { background-color: rgb(39, 174, 96); }
+
+        .instructions {
+            font-size: 0.85em;
+            color: rgb(100, 110, 120);
+            margin-top: 8px;
+            line-height: 1.5;
+            font-weight: 500;
+        }
+
+        .bubbles-container {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 2;
+            pointer-events: none; /* Let clicks pass to bubbles */
+        }
+
+        .bubble {
+            position: absolute;
+            min-width: 40px;
+            min-height: 40px;
+            padding: 12px;
+            /* Apple Liquid Glass / Squircle */
+            background: linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.0) 100%);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            border-radius: 20px; /* Squircle-like smooth corners */
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            cursor: grab;
+            box-shadow: 
+                0 10px 30px rgba(52, 152, 219, 0.1),
+                inset 0 0 0 1px rgba(255, 255, 255, 0.2);
+            transition: border-radius 0.3s ease, border 0.3s ease;
+            pointer-events: auto; /* Re-enable pointer events */
+            transform: translate(-50%, -50%); /* Center coordinate system */
+        }
+
+        .bubble:active {
+            cursor: grabbing;
+        }
+
+        @keyframes pulse-select {
+            0% { box-shadow: 0 0 0 0 rgba(231, 76, 60, 0.7); }
+            70% { box-shadow: 0 0 0 20px rgba(231, 76, 60, 0); }
+            100% { box-shadow: 0 0 0 0 rgba(231, 76, 60, 0); }
+        }
+
+        .bubble.selected {
+            border: 3px solid rgba(231, 76, 60, 1) !important;
+            box-shadow: 
+                0 0 30px rgba(231, 76, 60, 0.6),
+                inset 0 0 0 2px rgba(255, 255, 255, 0.8) !important;
+            animation: pulse-select 1.5s infinite;
+            z-index: 100 !important;
+        }
+
+        .bubble-text {
+            background: transparent;
+            border: none;
+            outline: none;
+            color: #1d1d1f;
+            font-size: 14px;
+            font-weight: 600;
+            line-height: 1.4;
+            max-width: 220px;
+            word-wrap: break-word;
+            display: inline-block;
+            cursor: text;
+        }
+
+        .bubble-text[placeholder]:empty:before {
+            content: attr(placeholder);
+            color: rgba(29, 29, 31, 0.4);
+            pointer-events: none;
+            display: block;
+        }
+
+        .delete-node {
+            position: absolute;
+            top: -6px;
+            right: -6px;
+            background-color: rgba(231, 76, 60, 0.95);
+            color: white;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            font-size: 14px;
+            line-height: 24px;
+            text-align: center;
+            cursor: pointer;
+            opacity: 0;
+            transition: opacity 0.2s, transform 0.2s;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+            z-index: 10;
+        }
+
+        .delete-node:hover {
+            transform: scale(1.1);
+        }
+
+        .bubble:hover .delete-node {
+            opacity: 1;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div class="controls">
+        <button onclick="createBubble(window.innerWidth - 120, window.innerHeight - 120, '?')">🫧 Add Bubble</button>
+        <button class="btn-clear" onclick="clearAll()">🗑️ Clear All</button>
+        <button class="btn-file" onclick="exportToFile()">💾 Save</button>
+        <button class="btn-file" onclick="document.getElementById('importFile').click()">📂 Open</button>
+        <input type="file" id="importFile" style="display:none" onchange="importFromFile(this)">
+    </div>
+
+    <!-- Layer for SVG connections -->
+    <svg id="goo-layer"></svg>    <!-- Layer for HTML glass bubbles -->
+    <div id="bubbles-container" class="bubbles-container"></div>
+
+    <script>
+        let bubbles = [];
+        let selectedBubble = null;
+        let dragTarget = null;
+        let startX, startY;
+        let physicsAlpha = 1.0;
+
+        // Physics Configuration
+        const REPULSION_FORCE = 0.028;
+        const SPRING_LENGTH = 70;
+        const SPRING_FORCE = 0.03;
+        const DAMPING = 0.82;
+
+        window.onload = function () {
+            const savedData = localStorage.getItem('bubble_compass_data');
+            if (savedData) {
+                bubbles = JSON.parse(savedData);
+                // Ensure physics variables exist
+                bubbles.forEach(b => {
+                    b.vx = b.vx || 0;
+                    b.vy = b.vy || 0;
+                    b.width = b.width || 100;
+                    b.height = b.height || 100;
+                });
+                syncDOM();
+            } else {
+                createBubble(window.innerWidth / 2, window.innerHeight / 2, "自分軸");
+            }
+            requestAnimationFrame(animate);
+        };
+
+        // 背景クリック時に選択を解除する
+        document.addEventListener('mousedown', (e) => {
+            physicsAlpha = 1.0;
+            if (e.target.tagName === 'BODY' || e.target.tagName === 'HTML') {
+                if (selectedBubble !== null) {
+                    selectedBubble = null;
+                    syncDOM();
+                }
+            }
+        });
+
+        function saveData() {
+            localStorage.setItem('bubble_compass_data', JSON.stringify(bubbles));
+        }
+
+        function createBubble(x, y, text = '') {
+            physicsAlpha = 1.0;
+            const id = 'b_' + Date.now() + Math.random().toString(36).substr(2, 5);
+            bubbles.push({ 
+                id, x, y, 
+                vx: 0, vy: 0, 
+                width: 100, height: 100, 
+                text, 
+                connections: [] 
+            });
+            syncDOM();
+            saveData();
+        }
+
+        function syncDOM() {
+            const container = document.getElementById('bubbles-container');
+            
+            // Remove missing bubbles
+            const currentIds = bubbles.map(b => b.id);
+            Array.from(container.children).forEach(el => {
+                if (!currentIds.includes(el.id)) {
+                    el.remove();
+                }
+            });
+
+            // Add or update bubbles
+            bubbles.forEach(b => {
+                let el = document.getElementById(b.id);
+                if (!el) {
+                    el = document.createElement('div');
+                    el.className = 'bubble';
+                    el.id = b.id;
+                    if (selectedBubble === b.id) el.classList.add('selected');
+
+                    const textDiv = document.createElement('div');
+                    textDiv.className = 'bubble-text';
+                    textDiv.contentEditable = true;
+                    textDiv.setAttribute('placeholder', '文字を入力');
+                    textDiv.innerText = b.text;
+                    
+                    textDiv.addEventListener('input', (e) => {
+                        physicsAlpha = 1.0;
+                        b.text = e.target.innerText;
+                        saveData();
+                    });
+                    
+                    // focus event removed since connection uses Shift+Click now
+
+                    const delBtn = document.createElement('div');
+                    delBtn.className = 'delete-node';
+                    delBtn.innerHTML = '×';
+                    delBtn.onclick = (e) => {
+                        e.stopPropagation();
+                        deleteBubble(b.id);
+                    };
+
+                    el.appendChild(textDiv);
+                    el.appendChild(delBtn);
+                    el.addEventListener('mousedown', onMouseDown);
+                    container.appendChild(el);
+                    
+                    // Initial size
+                    b.width = el.offsetWidth;
+                    b.height = el.offsetHeight;
+                } else {
+                    if (selectedBubble === b.id) {
+                        el.classList.add('selected');
+                    } else {
+                        el.classList.remove('selected');
+                    }
+                }
+            });
+            onTopologyChange();
+        }
+
+        let globalEdges = [];
+
+        function aabbOverlap(e1, e2) {
+            let x1min = Math.min(e1.b1.x, e1.b2.x), x1max = Math.max(e1.b1.x, e1.b2.x);
+            let y1min = Math.min(e1.b1.y, e1.b2.y), y1max = Math.max(e1.b1.y, e1.b2.y);
+            let x2min = Math.min(e2.b1.x, e2.b2.x), x2max = Math.max(e2.b1.x, e2.b2.x);
+            let y2min = Math.min(e2.b1.y, e2.b2.y), y2max = Math.max(e2.b1.y, e2.b2.y);
+            return (x1min <= x2max && x1max >= x2min && y1min <= y2max && y1max >= y2min);
+        }
+
+        function onTopologyChange() {
+            updateGraphStructure();
+            
+            globalEdges = [];
+            let drawnEdges = new Set();
+            bubbles.forEach(b1 => {
+                b1.connections.forEach(tId => {
+                    let b2 = bubbles.find(x => x.id === tId);
+                    if (b2) {
+                        let edgeId = [b1.id, b2.id].sort().join('-');
+                        if (!drawnEdges.has(edgeId)) {
+                            drawnEdges.add(edgeId);
+                            globalEdges.push({b1, b2});
+                        }
+                    }
+                });
+            });
+
+            // Calculate true undirected degree and score
+            bubbles.forEach(b => { b.degree = 0; b.score = 1; });
+            globalEdges.forEach(e => {
+                e.b1.degree++;
+                e.b2.degree++;
+            });
+            globalEdges.forEach(e => {
+                // b1 gets score from b2
+                e.b1.score += (1 + e.b2.degree);
+                // b2 gets score from b1
+                e.b2.score += (1 + e.b1.degree);
+            });
+
+            bubbles.forEach(b => {
+                const el = document.getElementById(b.id);
+                if (el) {
+                    if (b.hue !== null) {
+                        el.style.background = `linear-gradient(135deg, hsla(${b.hue}, 70%, 60%, 0.15) 0%, hsla(${b.hue}, 70%, 60%, 0.02) 100%)`;
+                        el.style.border = `1px solid hsla(${b.hue}, 70%, 60%, 0.3)`;
+                        el.style.boxShadow = `0 10px 30px hsla(${b.hue}, 70%, 60%, 0.1), inset 0 0 0 1px hsla(${b.hue}, 70%, 60%, 0.4)`;
+                    } else {
+                        el.style.background = 'linear-gradient(135deg, rgba(255, 255, 255, 0.1) 0%, rgba(255, 255, 255, 0.0) 100%)';
+                        el.style.border = '1px solid rgba(255, 255, 255, 0.1)';
+                        el.style.boxShadow = '0 10px 30px rgba(52, 152, 219, 0.1), inset 0 0 0 1px rgba(255, 255, 255, 0.2)';
+                    }
+                    let baseScale = (b.text === '?') ? 1.5 : 0.6;
+                    b.scale = baseScale + Math.pow(b.score - 1, 0.7) * 0.14;
+                    el.style.transform = `translate3d(calc(${b.x}px - 50%), calc(${b.y}px - 50%), 0) scale(${b.scale})`;
+                }
+            });
+        }
+
+        function getLineIntersection(p0_x, p0_y, p1_x, p1_y, p2_x, p2_y, p3_x, p3_y) {
+            let s1_x = p1_x - p0_x, s1_y = p1_y - p0_y;
+            let s2_x = p3_x - p2_x, s2_y = p3_y - p2_y;
+            let denom = (-s2_x * s1_y + s1_x * s2_y);
+            if (Math.abs(denom) < 0.0001) return null;
+
+            let s = (-s1_y * (p0_x - p2_x) + s1_x * (p0_y - p2_y)) / denom;
+            let t = ( s2_x * (p0_y - p2_y) - s2_y * (p0_x - p2_x)) / denom;
+
+            if (s > 0 && s < 1 && t > 0 && t < 1) {
+                return { x: p0_x + (t * s1_x), y: p0_y + (t * s1_y) };
+            }
+            return null;
+        }
+
+        function updateSVG() {
+            let svgHtml = '';
+            for (let i = 0; i < globalEdges.length; i++) {
+                let e = globalEdges[i];
+                svgHtml += `<line x1="${e.b1.x}" y1="${e.b1.y}" x2="${e.b2.x}" y2="${e.b2.y}" stroke="rgba(0,0,0,0.4)" stroke-width="1.5" />`;
+            }
+            document.getElementById('goo-layer').innerHTML = svgHtml;
+        }
+
+        function updateGraphStructure() {
+            bubbles.forEach(b => {
+                b.visited = false;
+                b.hue = null;
+            });
+
+            let hueOffset = 0;
+            bubbles.forEach(startNode => {
+                if (!startNode.visited) {
+                    let component = [];
+                    let queue = [startNode];
+                    startNode.visited = true;
+
+                    while(queue.length > 0) {
+                        let curr = queue.shift();
+                        component.push(curr);
+                        
+                        bubbles.forEach(other => {
+                            if (!other.visited) {
+                                let isConn = curr.connections.includes(other.id) || other.connections.includes(curr.id);
+                                if (isConn) {
+                                    other.visited = true;
+                                    queue.push(other);
+                                }
+                            }
+                        });
+                    }
+
+                    if (component.length > 1) {
+                        let hue = hueOffset;
+                        hueOffset = (hueOffset + 137.5) % 360;
+                        component.forEach(b => b.hue = hue);
+                    }
+                }
+            });
+        }
+
+        function updatePhysics() {
+            if (physicsAlpha < 0.001) return;
+
+            bubbles.forEach(b => { b.fx = 0; b.fy = 0; });
+
+            for (let i = 0; i < bubbles.length; i++) {
+                let b1 = bubbles[i];
+                if (dragTarget && dragTarget.id === b1.id) {
+                    b1.vx = 0; b1.vy = 0;
+                    continue; 
+                }
+
+                for (let j = i + 1; j < bubbles.length; j++) {
+                    let b2 = bubbles[j];
+
+                    let dx = b1.x - b2.x;
+                    let dy = b1.y - b2.y;
+                    let dist = Math.sqrt(dx * dx + dy * dy) || 1;
+                    
+                    let w1 = b1.width * b1.scale;
+                    let h1 = b1.height * b1.scale;
+                    let w2 = b2.width * b2.scale;
+                    let h2 = b2.height * b2.scale;
+                    
+                    let minDist = (Math.max(w1, h1) + Math.max(w2, h2)) / 2 + 25; 
+                    let isConnected = b1.connections.includes(b2.id) || b2.connections.includes(b1.id);
+                    
+                    if (!isConnected) minDist += 60; 
+
+                    let currentFx = 0;
+                    let currentFy = 0;
+
+                    if (dist < minDist && dist > 0.1) {
+                        let force = (minDist - dist) * REPULSION_FORCE;
+                        if (!isConnected) {
+                            let massScale = b1.scale * b2.scale;
+                            force = force * massScale * 4.0;
+                            let overlap = minDist - dist;
+                            force += (overlap * overlap) * 0.02 * massScale;
+                        }
+                        currentFx += (dx / dist) * force * physicsAlpha;
+                        currentFy += (dy / dist) * force * physicsAlpha;
+                    }
+                    
+                    if (isConnected && dist > 0) {
+                        let diff = dist - SPRING_LENGTH;
+                        let sForce = diff * SPRING_FORCE * physicsAlpha;
+                        currentFx -= (dx / dist) * sForce;
+                        currentFy -= (dy / dist) * sForce;
+                    }
+
+                    let hardBoundary = (Math.max(w1, h1) + Math.max(w2, h2)) / 2 + 5;
+                    if (dist < hardBoundary && dist > 0.1) {
+                        let hardOverlap = hardBoundary - dist;
+                        let hardForce = hardOverlap * 0.5;
+                        currentFx += (dx / dist) * hardForce * physicsAlpha;
+                        currentFy += (dy / dist) * hardForce * physicsAlpha;
+                    }
+
+                    b1.fx += currentFx;
+                    b1.fy += currentFy;
+                    b2.fx -= currentFx;
+                    b2.fy -= currentFy;
+                }
+            }
+
+            for (let i = 0; i < globalEdges.length; i++) {
+                for (let j = i + 1; j < globalEdges.length; j++) {
+                    let e1 = globalEdges[i];
+                    let e2 = globalEdges[j];
+                    if (e1.b1 === e2.b1 || e1.b1 === e2.b2 || e1.b2 === e2.b1 || e1.b2 === e2.b2) continue;
+
+                    if (!aabbOverlap(e1, e2)) continue;
+
+                    let p = getLineIntersection(e1.b1.x, e1.b1.y, e1.b2.x, e1.b2.y, e2.b1.x, e2.b1.y, e2.b2.x, e2.b2.y);
+                    if (p) {
+                        let forceDist = 0.5 * physicsAlpha; 
+                        let applyForce = (b) => {
+                            let dx = b.x - p.x;
+                            let dy = b.y - p.y;
+                            let dist = Math.sqrt(dx*dx + dy*dy) || 1;
+                            b.fx += (dx/dist) * forceDist;
+                            b.fy += (dy/dist) * forceDist;
+                        };
+                        applyForce(e1.b1);
+                        applyForce(e1.b2);
+                        applyForce(e2.b1);
+                        applyForce(e2.b2);
+                    }
+                }
+            }
+
+            for (let i = 0; i < bubbles.length; i++) {
+                let b1 = bubbles[i];
+                if (dragTarget && dragTarget.id === b1.id) continue;
+                
+                let mass1 = 1 + (b1.degree || 0);
+                b1.vx = (b1.vx + b1.fx / mass1) * DAMPING;
+                b1.vy = (b1.vy + b1.fy / mass1) * DAMPING;
+                b1.x += b1.vx;
+                b1.y += b1.vy;
+                
+                let hw = (b1.width * b1.scale) / 2;
+                let hh = (b1.height * b1.scale) / 2;
+                if (b1.x < hw) { b1.x = hw; b1.vx *= -0.5; }
+                if (b1.x > window.innerWidth - hw) { b1.x = window.innerWidth - hw; b1.vx *= -0.5; }
+                if (b1.y < hh) { b1.y = hh; b1.vy *= -0.5; }
+                if (b1.y > window.innerHeight - hh) { b1.y = window.innerHeight - hh; b1.vy *= -0.5; }
+            }
+
+            physicsAlpha *= 0.98;
+        }
+
+        function updateDOMPositions() {
+            bubbles.forEach(b => {
+                const el = document.getElementById(b.id);
+                if (el) {
+                    el.style.transform = `translate3d(calc(${b.x}px - 50%), calc(${b.y}px - 50%), 0) scale(${b.scale})`;
+                    b.width = el.offsetWidth;
+                    b.height = el.offsetHeight;
+                }
+            });
+        }
+
+        function animate() {
+            updatePhysics();
+            updateDOMPositions();
+            updateSVG();
+            requestAnimationFrame(animate);
+        }
+
+        function onMouseDown(e) {
+            physicsAlpha = 1.0;
+            if (e.target.className === 'delete-node') return;
+            
+            handleSelect(this.id, e);
+            
+            if (e.target.className === 'bubble-text') {
+                return; // Let user select text
+            }
+
+            // Only allow dragging if Shift is not pressed.
+            if (e.shiftKey) return;
+
+            dragTarget = bubbles.find(x => x.id === this.id);
+            if (!dragTarget) return;
+
+            startX = e.clientX - dragTarget.x;
+            startY = e.clientY - dragTarget.y;
+
+            document.addEventListener('mousemove', onMouseMove);
+            document.addEventListener('mouseup', onMouseUp);
+        }
+
+        function onMouseMove(e) {
+            physicsAlpha = 1.0;
+            if (!dragTarget) return;
+            dragTarget.x = e.clientX - startX;
+            dragTarget.y = e.clientY - startY;
+        }
+
+        function onMouseUp() {
+            if (dragTarget) {
+                saveData();
+                dragTarget = null;
+            }
+            document.removeEventListener('mousemove', onMouseMove);
+            document.removeEventListener('mouseup', onMouseUp);
+        }
+
+        function handleSelect(id, e) {
+            if (e && e.shiftKey) {
+                if (selectedBubble === null) {
+                    selectedBubble = id;
+                } else if (selectedBubble === id) {
+                    selectedBubble = null;
+                } else {
+                    const b1 = bubbles.find(x => x.id === selectedBubble);
+                    const b2 = bubbles.find(x => x.id === id);
+
+                    if (b1 && b2) {
+                        if (!b1.connections.includes(id) && !b2.connections.includes(selectedBubble)) {
+                            b1.connections.push(id);
+                        } else {
+                            b1.connections = b1.connections.filter(x => x !== id);
+                            b2.connections = b2.connections.filter(x => x !== selectedBubble);
+                        }
+                        saveData();
+                    }
+                    // 選択状態を解除せず維持することで、1つの泡から複数の泡へ連続して繋げやすくする
+                }
+                syncDOM();
+            }
+            // Shiftキーを押していない場合は選択を解除しない（ドラッグしても選択状態が維持される）
+        }
+
+        function deleteBubble(id) {
+            physicsAlpha = 1.0;
+            bubbles = bubbles.filter(x => x.id !== id);
+            bubbles.forEach(b => {
+                b.connections = b.connections.filter(x => x !== id);
+            });
+            if (selectedBubble === id) selectedBubble = null;
+            syncDOM();
+            saveData();
+        }
+
+        function clearAll() {
+            if (confirm("本当にすべての泡を消去する？")) {
+                bubbles = [];
+                selectedBubble = null;
+                syncDOM();
+                saveData();
+            }
+        }
+
+        function exportToFile() {
+            const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(bubbles));
+            const downloadAnchor = document.createElement('a');
+            downloadAnchor.setAttribute("href", dataStr);
+            downloadAnchor.setAttribute("download", "my_bubble_goals.json");
+            document.body.appendChild(downloadAnchor);
+            downloadAnchor.click();
+            downloadAnchor.remove();
+        }
+
+        function importFromFile(input) {
+            const file = input.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                try {
+                    bubbles = JSON.parse(e.target.result);
+                    selectedBubble = null;
+                    bubbles.forEach(b => {
+                        b.vx = 0; b.vy = 0;
+                    });
+                    syncDOM();
+                    saveData();
+                } catch (err) {
+                    alert("ファイルの読み込みに失敗したよ。正しいファイルを選んでね。");
+                }
+            };
+            reader.readAsText(file);
+        }
+    </script>
+</body>
+
+</html>
